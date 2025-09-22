@@ -8,7 +8,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { BASE_URL } from 'auth/constants';
+import { BASE_URL } from '../../auth/constants';
 
 const getTodayDate = () => {
     const today = new Date();

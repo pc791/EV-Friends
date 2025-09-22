@@ -1,8 +1,8 @@
-import { Box, Button, Checkbox, FormControl, FormControlLabel, FormLabel, Paper, Radio, RadioGroup, SelectChangeEvent, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material'
+import { Box, Button, Checkbox, FormControl, FormControlLabel, FormLabel, InputLabel, Paper, Radio, RadioGroup, Select, SelectChangeEvent, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, MenuItem } from '@mui/material'
 import React, { useEffect, useState } from 'react'
 import { LocalizationProvider, TimePicker } from '@mui/x-date-pickers'
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
-import { CahrgerTypes } from './UserInfoData';
+import { CahrgerTypes, chargerPayment, ManufacturerData } from './UserInfoData';
 import dayjs, { Dayjs } from 'dayjs';
 import axios from 'axios';
 import { BASE_URL } from '../../auth/constants';
@@ -32,6 +32,7 @@ interface chargerInfoProp {
 }
 
 const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
+  const [carInfo, setCarInfo] = useState<any>({});
   const [chargerInfo, setChargerInfo] = useState<chargerInfoProp>({
     addr:'',
     addr_detail:'',
@@ -58,22 +59,88 @@ const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
         ...prev,
         charger_socket: event.target.value
       }))
+    } else if(event.target.name == 'operator') {
+      const updatedInfo = {
+        ...chargerInfo,
+        operator: event.target.value
+      };
+      
+      setChargerInfo(updatedInfo);
+      
+      // 충전사업자 변경 시 총 비용 계산
+      setTimeout(() => {
+        calculateTotalCost(updatedInfo);
+      }, 100);
     }
   };
 
   const handleInputChange = (field: keyof chargerInfoProp) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { value } = event.target
-    setChargerInfo(prev => ({
-      ...prev,
+    let updatedInfo = {
+      ...chargerInfo,
       [field]: value
-    }))
+    };
+    
+    // 충전기 타입이 변경될 때 공급용량 자동 설정
+    if (field === 'charger_tp') {
+      if (value === '급속') {
+        updatedInfo.supply_power = '100';
+      } else if (value === '완속') {
+        updatedInfo.supply_power = '7';
+      }
+    }
+    
+    setChargerInfo(updatedInfo);
+    
+    // 주차 이용요금, 충전기 타입, 충전사업자, 회원여부가 변경될 때 총 비용 계산
+    if (field === 'pay_hour' || field === 'charger_tp' || field === 'operator') {
+      setTimeout(() => {
+        calculateTotalCost(updatedInfo);
+      }, 100);
+    }
   };
 
   const handleCheckboxChange = (field: keyof chargerInfoProp) => (event: React.SyntheticEvent<Element, Event>, isChecked: boolean) => {
-    setChargerInfo((prev)=>({
+    const updatedInfo = {
+      ...chargerInfo,
+      [field]: isChecked
+    };
+    
+    setChargerInfo(updatedInfo);
+    
+    // 회원여부가 변경될 때 총 비용 계산
+    if (field === 'membership') {
+      setTimeout(() => {
+        calculateTotalCost(updatedInfo);
+      }, 100);
+    }
+  };
+
+  // 주차 이용요금과 충전요금을 합산한 총 비용 계산
+  const calculateTotalCost = (currentInfo?: chargerInfoProp) => {
+    const info = currentInfo || chargerInfo;
+    const parkingFee = parseFloat(info.pay_hour) || 0;
+    
+    // chargerPayment에서 해당 충전사업자와 타입에 맞는 요금 찾기
+    const matchingPayment = chargerPayment.find(payment => 
+      payment.company === info.operator && 
+      payment.type === info.charger_tp
+    );
+    
+    if (matchingPayment) {
+      const chargingFee = info.membership ? matchingPayment.memberPrice : matchingPayment.nonMemberPrice;
+      const totalCost = parkingFee + chargingFee;
+      setChargerInfo(prev => ({
         ...prev,
-        [field]: isChecked
-    }))
+        pay_total: totalCost.toString()
+      }));
+    } else {
+      // 매칭되는 충전요금이 없으면 주차비만 표시
+      setChargerInfo(prev => ({
+        ...prev,
+        pay_total: parkingFee.toString()
+      }));
+    }
   };
 
   // 전송할 데이터 검증
@@ -90,15 +157,37 @@ const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
     event.preventDefault();
     if (!beforeValidate()) return;
 
+    const sendChargerData = {
+      userId: chargerInfo.user_id,
+      chargerId: chargerInfo.charger_id,
+      addr: chargerInfo.addr,
+      addrDetail: chargerInfo.addr_detail,
+      chargerTel: chargerInfo.charger_tel,
+      latitude: chargerInfo.latitude,
+      longitude: chargerInfo.longitude,
+      chargerTp: chargerInfo.charger_tp,
+      chargerSocket: chargerInfo.charger_socket,
+      supplyPower: chargerInfo.supply_power,
+      operator: chargerInfo.operator,
+      membership: chargerInfo.membership == true ? "Y" : "N",
+      openTime: chargerInfo.open_time?.format("HH:mm:ss") || null,
+      closeTime: chargerInfo.close_time?.format("HH:mm:ss") || null,
+      resYn: chargerInfo.res_yn == true ? "Y" : "N",
+      payHour: chargerInfo.pay_hour,
+      payTotal: chargerInfo.pay_total,
+      remarks: chargerInfo.remarks,
+      user_tp: chargerInfo.user_tp
+    }
+    console.log("sendChargerData >> "+sendChargerData.openTime)
     try {
       let response:any = null;
       if(chargerInfo.charger_id) {
-        response = await axios.put(`${BASE_URL}/mypage/charger/${chargerInfo.charger_id}`, chargerInfo, {
+        response = await axios.put(`${BASE_URL}/mypage/charger/${chargerInfo.charger_id}`, sendChargerData, {
           headers:{"Content-Type":"application/json"},
           withCredentials: true
         });
       }else{
-        response = await axios.post(`${BASE_URL}/mypage/charger/add`, chargerInfo, {
+        response = await axios.post(`${BASE_URL}/mypage/charger/add`, sendChargerData, {
           headers: {"Content-Type":"application/json"},
           withCredentials: true
         });
@@ -351,7 +440,9 @@ const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
           </div>
         </div>
         <div style={{ marginBottom: '24px' }}>
-          <label htmlFor="supply_power" style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '500', color: '#333' }}>공급용량(kW)</label>
+          <label htmlFor="supply_power" style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '500', color: '#333' }}>
+            공급용량(kW) {chargerInfo.charger_tp === '완속' ? '(6~7kW)' : chargerInfo.charger_tp === '급속' ? '(100kW 고정)' : ''}
+          </label>
           <input 
             id="supply_power"
             type="number"
@@ -359,6 +450,9 @@ const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
             value={chargerInfo.supply_power} 
             required 
             onChange={handleInputChange('supply_power')}
+            min={chargerInfo.charger_tp === '완속' ? 6 : chargerInfo.charger_tp === '급속' ? 100 : undefined}
+            max={chargerInfo.charger_tp === '완속' ? 7 : chargerInfo.charger_tp === '급속' ? 100 : undefined}
+            disabled={chargerInfo.charger_tp === '급속'}
             style={{
               width: '100%',
               maxWidth: '200px',
@@ -367,9 +461,10 @@ const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
               borderRadius: '8px',
               fontSize: '16px',
               outline: 'none',
-              backgroundColor: '#fff',
+              backgroundColor: chargerInfo.charger_tp === '급속' ? '#f8f9fa' : '#fff',
               transition: 'border-color 0.2s ease',
-              boxSizing: 'border-box'
+              boxSizing: 'border-box',
+              color: chargerInfo.charger_tp === '급속' ? '#666' : '#333'
             }}
             onFocus={(e) => e.target.style.borderColor = '#0033A0'}
             onBlur={(e) => e.target.style.borderColor = '#ddd'}
@@ -378,28 +473,38 @@ const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, alignItems: { xs: 'flex-start', sm: 'flex-end' }, mb: 3 }}>
           <div style={{ minWidth: 0 }}>
             <label htmlFor="operator" style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '500', color: '#333' }}>충전사업자</label>
-            <input 
-              id="operator"
-              type="text"
-              name="operator" 
-              value={chargerInfo.operator} 
-              required 
-              onChange={handleInputChange('operator')}
-              style={{
-                width: '100%',
-                maxWidth: '300px',
-                padding: '12px 16px',
-                border: '1px solid #ddd',
-                borderRadius: '8px',
-                fontSize: '16px',
-                outline: 'none',
-                backgroundColor: '#fff',
-                transition: 'border-color 0.2s ease',
-                boxSizing: 'border-box'
+            <FormControl 
+              sx={{ 
+                minWidth: 300,
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: '8px',
+                  fontSize: '16px',
+                  height: '48px'
+                }
               }}
-              onFocus={(e) => e.target.style.borderColor = '#0033A0'}
-              onBlur={(e) => e.target.style.borderColor = '#ddd'}
-            />
+            >
+              <Select
+                name="operator"
+                value={chargerInfo.operator}
+                onChange={handleSelectChange}
+                displayEmpty
+                required
+                sx={{
+                  '& .MuiSelect-select': {
+                    padding: '12px 16px'
+                  }
+                }}
+              >
+                <MenuItem value="" disabled>
+                  <em>충전사업자를 선택하세요</em>
+                </MenuItem>
+                {Array.from(new Set(chargerPayment.map(payment => payment.company))).map((company) => (
+                  <MenuItem key={company} value={company}>
+                    {company}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
           </div>
           <FormControlLabel 
             required 
@@ -519,7 +624,7 @@ const ChargerInfoSection: React.FC<{userId:number}> = ({userId}) => {
             />
           </div>
           <FormLabel sx={{ fontSize: '14px', fontWeight: '500', color: '#333', mt: { xs: 1, sm: 0 } }}>
-            예상 청구비용 : {chargerInfo.pay_total}
+            예상 청구비용 : {chargerInfo.pay_total ? `${chargerInfo.pay_total}원` : '0원'} (주차비 + 충전비)
           </FormLabel>
         </Box>
         <FormControl fullWidth sx={{ marginTop: 4 }}>

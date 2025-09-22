@@ -331,8 +331,8 @@ export const ChargingPatternData = [
 export const PersonalChargerData = [
     {
         id: 1,
-        chargerType: "AC 7kW",
-        location: "서울시 강남구 역삼동 123-45",
+        chargerType: "AC3상 7핀 (7kW)",
+        location: "서울 서초구 서초대로77길 41 (서초동)",
         totalReservations: 156,
         totalUsageHours: 234.5,
         totalKwh: 1641.5,

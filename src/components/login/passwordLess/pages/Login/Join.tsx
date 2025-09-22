@@ -56,6 +56,13 @@ function Join(props: any) {
         setFormData(newFormData);
       return false;
     }
+    
+    // 아이디 이메일 사용 검증 By 2025.09.18
+    if(!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(formData.id)) {  
+        alert("아이디는 이메일이어야 합니다.");
+        return false;
+    }
+
     const method = "post";
     const url = `${BASE_URL}/api/PLogin/join`;
     var reqeustData = {
